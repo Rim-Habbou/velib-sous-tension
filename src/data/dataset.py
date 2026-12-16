@@ -1,18 +1,7 @@
 import pandas as pd
 
-
-def load_and_clean(filepath: str) -> pd.DataFrame:
-    """Charge le fichier brut, convertit les dates en Europe/Paris et trie par station."""
-    df = pd.read_csv(filepath)
-
-    df['collected_at_utc'] = pd.to_datetime(df['collected_at_utc'], utc=True)
-    df['collected_at_paris'] = df['collected_at_utc'].dt.tz_convert('Europe/Paris')
-    df['source_updated_at_paris'] = (
-        pd.to_datetime(df['source_updated_at'], utc=True)
-        .dt.tz_convert('Europe/Paris')
-    )
-
-    return df.sort_values(['station_code', 'collected_at_paris']).reset_index(drop=True)
+# Gardé ici pour que `from src.data.dataset import load_and_clean` marche toujours
+from .preprocessing import load_and_clean  # noqa: F401
 
 
 def filter_and_split(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:

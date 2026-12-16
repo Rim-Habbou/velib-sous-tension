@@ -224,3 +224,10 @@ data/raw/
 data/processed/
 *.csv.gz
 *.csv
+
+# Modèles entraînés (recréés par `make train`)
+/models/
+*.joblib
+
+# macOS
+.DS_Store
