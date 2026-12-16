@@ -28,6 +28,18 @@ make install
 
 `make train` et `make train-final` écrivent dans le même fichier : le dernier lancé remplace l'autre.
 
+### Sorties
+Les résultats s'affichent sous forme de tableau dans le terminal, et `make predict` ouvre une fenêtre de graphiques (fermer la fenêtre pour terminer). Tout est enregistré dans `reports/figures/` :
+
+| Fichier | Créé par | Contenu |
+|---|---|---|
+| `validation_resultats.csv` / `.txt` | `make train` | métriques de chaque modèle sur la validation |
+| `validation_modeles.png` | `make train` | F1 de chaque modèle par rapport à la persistance, courbes précision–rappel |
+| `test_resultats.csv` / `.txt` | `make predict` | métriques du champion et de la persistance sur le test |
+| `test_champion.png` | `make predict` | métriques, courbe précision–rappel, matrice de confusion, F1 par heure |
+
+Pour enregistrer les graphiques sans ouvrir de fenêtre : `python -m src.models.predict --sans-fenetre`.
+
 Les notebooks se lancent avec `jupyter lab`, après `make data` :
 
 | Notebook | Contenu |
@@ -69,6 +81,7 @@ Le modèle retenu détecte 27 % des nouvelles pénuries (station approvisionnée
 ├── data/raw/                 données brutes (non versionnées)
 ├── models/                   modèle entraîné (non versionné)
 ├── notebooks/                exploration et comparaison des modèles
+├── reports/figures/          tableaux et graphiques produits par make train / make predict
 └── src/
     ├── data/
     │   ├── download.py       téléchargement et vérification MD5
@@ -81,7 +94,9 @@ Le modèle retenu détecte 27 % des nouvelles pénuries (station approvisionnée
     │   ├── train.py          entraînement et choix du champion
     │   └── predict.py        prédiction et évaluation sur le test
     └── utils/
-        └── metrics.py        métriques et choix du seuil
+        ├── metrics.py        métriques et choix du seuil
+        ├── affichage.py      tableaux dans le terminal
+        └── figures.py        graphiques
 ```
 
 ## Données et attribution

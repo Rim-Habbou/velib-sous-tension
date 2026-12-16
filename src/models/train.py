@@ -9,7 +9,8 @@ restent dans les notebooks : ici, on entraîne directement les configurations ch
 1. préparer les données (Train / Validation) ;
 2. entraîner chaque modèle sur le Train ;
 3. choisir le seuil de décision de chaque modèle sur la Validation ;
-4. garder le champion (meilleur F1 de validation) et le sauvegarder.
+4. garder le champion (meilleur F1 de validation) et le sauvegarder ;
+5. enregistrer le tableau et la figure de validation dans reports/figures/.
 
 Le Test n'est jamais utilisé dans ce fichier.
 
@@ -23,6 +24,7 @@ import time
 from pathlib import Path
 
 import joblib
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from sklearn.ensemble import HistGradientBoostingClassifier, RandomForestClassifier
@@ -36,6 +38,8 @@ from sklearn.tree import DecisionTreeClassifier
 from src.data.dataset import filter_and_split, load_and_clean
 from src.features.build_features import build_features
 from src.models.baselines import predict_persistence
+from src.utils.affichage import afficher_resultats, sauvegarder_resultats
+from src.utils.figures import FIGURES_DIR, figure_validation, sauvegarder_figure
 from src.utils.metrics import evaluer, meilleur_seuil, tableau
 
 # Chemins (indépendants du dossier depuis lequel le script est lancé)
@@ -120,7 +124,7 @@ def creer_modeles() -> dict:
 # 3. Entraînement et choix du champion
 # ---------------------------------------------------------------------------
 
-def entrainer_modeles(train_df, val_df) -> tuple[dict, pd.DataFrame]:
+def entrainer_modeles(train_df, val_df) -> tuple[dict, pd.DataFrame, dict]:
     """
     Entraîne chaque modèle sur le train et choisit son seuil sur la validation.
 
@@ -128,6 +132,7 @@ def entrainer_modeles(train_df, val_df) -> tuple[dict, pd.DataFrame]:
     ------
     entraines : {nom: {"nom", "modele", "variables", "seuil"}}
     resultats : tableau des métriques de validation, trié par F1 décroissant.
+    scores : {nom: score continu sur la validation}, pour les figures.
     """
     y_train, y_val = train_df["cible"].to_numpy(), val_df["cible"].to_numpy()
 
@@ -135,7 +140,7 @@ def entrainer_modeles(train_df, val_df) -> tuple[dict, pd.DataFrame]:
     persist_val = predict_persistence(val_df)
     lignes = [{**evaluer("Persistance", y_val, persist_val, persist=persist_val), "seuil": np.nan}]
 
-    entraines = {}
+    entraines, scores = {}, {}
     for nom, (modele, variables) in creer_modeles().items():
         debut = time.time()
         modele.fit(train_df[variables], y_train)
@@ -146,10 +151,11 @@ def entrainer_modeles(train_df, val_df) -> tuple[dict, pd.DataFrame]:
         y_pred = (score >= seuil).astype(int)
 
         entraines[nom] = {"nom": nom, "modele": modele, "variables": variables, "seuil": seuil}
+        scores[nom] = score
         lignes.append({**evaluer(nom, y_val, y_pred, score, persist_val), "seuil": seuil})
         print(f"{nom:<18} : {time.time() - debut:.1f} s")
 
-    return entraines, tableau(lignes)
+    return entraines, tableau(lignes), scores
 
 
 def choisir_champion(entraines, resultats) -> dict:
@@ -178,6 +184,19 @@ def sauvegarder(champion, chemin=MODEL_PATH) -> None:
     print(f"Modèle sauvegardé : {chemin}")
 
 
+def enregistrer_sorties(resultats, entraines, scores, val_df, dossier=FIGURES_DIR) -> None:
+    """Enregistre le tableau (CSV + texte) et la figure de validation dans reports/figures/."""
+    titre = "Résultats sur la validation"
+    fichiers = sauvegarder_resultats(resultats, titre, Path(dossier) / "validation_resultats")
+
+    seuils = {nom: e["seuil"] for nom, e in entraines.items()}
+    fig = figure_validation(val_df["cible"].to_numpy(), scores, seuils, predict_persistence(val_df))
+    fichiers.append(sauvegarder_figure(fig, "validation_modeles", dossier))
+    plt.close(fig)   # pas de fenêtre ici : seul predict.py en ouvre une
+
+    print("Sorties enregistrées : " + ", ".join(str(f) for f in fichiers))
+
+
 # ---------------------------------------------------------------------------
 # 4. Script
 # ---------------------------------------------------------------------------
@@ -193,9 +212,10 @@ def main():
     train_df, val_df, _ = preparer_donnees()   # le test n'est pas utilisé ici
 
     print("\nEntraînement des modèles...")
-    entraines, resultats = entrainer_modeles(train_df, val_df)
-    print("\nRésultats sur la validation :")
-    print(resultats.round(4).to_string())
+    entraines, resultats, scores = entrainer_modeles(train_df, val_df)
+    print()
+    afficher_resultats(resultats, "Résultats sur la validation")
+    enregistrer_sorties(resultats, entraines, scores, val_df)
 
     champion = choisir_champion(entraines, resultats)
     print(f"\nChampion : {champion['nom']} (seuil = {champion['seuil']:.4f})")
