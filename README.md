@@ -113,3 +113,6 @@ Pour télécharger les données dans le répertoire `data/raw/` et vérifier aut
 ```bash
 python src/data/download.py
 ```
+
+## Licence
+Le code est distribué sous licence **MIT** (voir [LICENSE](LICENSE)). Les données restent soumises à la licence **ODbL** de Vélib' Métropole / Paris Data.

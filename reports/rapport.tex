@@ -1,0 +1,494 @@
+% =============================================================================
+%  Vélib' sous tension — rapport de projet
+%  Six pages maximum (figures et tableaux compris), références et annexes hors décompte.
+%
+%  Compilation, depuis le dossier reports/ (le PDF est écrit à la racine du dépôt) :
+%      tectonic -o .. rapport.tex
+%      ou : latexmk -pdf -outdir=.. rapport.tex
+%  Figures (reports/figures/) :
+%      résultats            -> make train && make predict
+%      données, arbre, importance -> python reports/generer_figures.py
+% =============================================================================
+\documentclass[11pt,a4paper]{article}
+
+% --- Langue et police --------------------------------------------------------
+% Compatible pdfLaTeX (Overleaf par défaut) et XeLaTeX / LuaLaTeX (Tectonic)
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[T1]{fontenc}
+  \usepackage[utf8]{inputenc}
+  \usepackage{lmodern}
+\else
+  \usepackage{fontspec}   % Latin Modern en Unicode : tirets, espaces fines…
+\fi
+\usepackage[french]{babel}
+\usepackage{microtype}
+
+% --- Mise en page --------------------------------------------------------------
+\usepackage[a4paper,margin=2.2cm,headheight=14pt]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{enumitem}
+\usepackage{amsmath,amssymb}
+\usepackage{siunitx}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{fancyhdr}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{figures/}}
+\sisetup{locale=FR, group-minimum-digits=4}
+\setlist{itemsep=1pt, topsep=3pt}
+\captionsetup{font=small, labelfont=bf, skip=4pt}
+\setlength{\textfloatsep}{10pt plus 2pt}
+\setlength{\floatsep}{8pt plus 2pt}
+\setlength{\intextsep}{8pt plus 2pt}
+
+\definecolor{gain}{HTML}{1E7B3C}
+\definecolor{perte}{HTML}{B3261E}
+\definecolor{fond}{HTML}{F4F5F7}
+\newcommand{\hausse}[1]{\textcolor{gain}{#1}}
+\newcommand{\baisse}[1]{\textcolor{perte}{#1}}
+\newcommand{\afaire}[1]{\textcolor{perte}{\textbf{[#1]}}}
+
+\lstset{basicstyle=\ttfamily\small, backgroundcolor=\color{fond}, frame=none,
+        xleftmargin=6pt, framexleftmargin=6pt, columns=fullflexible, keepspaces=true,
+        literate={é}{{\'e}}1 {è}{{\`e}}1 {à}{{\`a}}1 {î}{{\^i}}1 {ê}{{\^e}}1}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small Vélib' sous tension}
+\fancyhead[R]{\small Apprentissage statistique — M2 Data Science}
+\fancyfoot[C]{\small \thepage}
+\renewcommand{\headrulewidth}{0.3pt}
+
+% =============================================================================
+\begin{document}
+
+\thispagestyle{plain}
+\begin{center}
+  {\rule{\linewidth}{0.6pt}\par\vspace{0.15cm}}
+  {\LARGE\bfseries Vélib' sous tension\par}
+  \vspace{0.1cm}
+  {\large Prévoir la pénurie de vélos à 30 minutes sur 80 stations parisiennes\par}
+  {\vspace{0.15cm}\rule{\linewidth}{0.6pt}\par}
+  \vspace{0.2cm}
+  {Saad \textsc{Rhouddal} \quad et \quad Rim \textsc{Habbou}
+   \quad — \quad Enseignant : Christophe \textsc{Ambroise}\par}
+  \vspace{0.05cm}
+  {\small Dépôt : \url{https://github.com/Rim-Habbou/velib-sous-tension} \quad — \quad \today\par}
+\end{center}
+
+\begin{center}
+  \begin{minipage}{0.92\linewidth}
+    \small
+    \textbf{Résumé.} Une station Vélib' aura-t-elle moins de deux vélos dans
+    30 minutes ? Sur une semaine de test jamais utilisée pour les réglages, la
+    persistance (« l'état actuel dure ») atteint déjà un F1 de 0,735. Un
+    \emph{gradient boosting} par histogrammes, réglé sur une validation
+    chronologique, atteint 0,758 (+0,023) et annonce 27\,\% des pénuries qui
+    n'ont pas encore commencé, que la persistance ne voit jamais. Ses erreurs
+    restantes sont presque toutes des changements d'état mal datés, sur des
+    stations qui ont 0 à 3 vélos au moment de la prédiction.
+  \end{minipage}
+\end{center}
+
+% =============================================================================
+\section{Question}
+
+Une station vide est un service impossible : l'usager doit chercher ailleurs,
+et l'opérateur ne peut rééquilibrer le réseau que s'il sait \emph{à l'avance}
+où les vélos vont manquer. Notre question centrale :
+
+\begin{quote}
+  \emph{Peut-on prévoir, mieux que l'état présent, qu'une station aura moins de
+  deux vélos disponibles 30 minutes plus tard ?}
+\end{quote}
+
+\paragraph{Cible exacte.} Pour un relevé de la station $s$ à l'instant $t$, avec
+$v_s(t)$ le nombre de vélos disponibles,
+\[
+  y_s(t) = \mathbb{1}\big[\, v_s(t') < 2 \,\big],
+  \qquad t' = \text{deuxième relevé suivant de } s,
+\]
+la ligne n'étant conservée que si $t'-t \in [29, 31]$ minutes.
+Avec un seul vélo, souvent défectueux, la station est en pratique vide, d'où le
+seuil de 2. La tolérance sur l'écart évite de lire la cible plusieurs heures plus
+tard après un trou de collecte ; elle retire \num{4490} lignes (1,4\,\%).
+
+\paragraph{Pourquoi c'est difficile.} D'une part, les pénuries ne représentent
+que 11\,\% des relevés : une \emph{accuracy} de 93\,\% s'obtient sans rien
+apprendre. D'autre part, l'avenir ressemble beaucoup au présent : la
+\emph{persistance}, qui prédit 1 dès que la station a moins de 2 vélos à $t$,
+est une référence très forte. Un modèle n'est utile que s'il prévoit les
+\emph{changements} d'état, et nous le mesurons explicitement.
+
+% =============================================================================
+\section{Données}
+
+Les relevés viennent de l'API ouverte \emph{Vélib' Métropole — disponibilité en
+temps réel}, publiée sur Paris Data sous licence ODbL~\cite{velib}. Le fichier
+figé \texttt{velib-2026-10-08.csv.gz} n'est pas versionné : \texttt{make data}
+le télécharge et vérifie son empreinte MD5,
+\texttt{02ab1e3fdac10579e4ce93d1540a5dc7} (annexe~\ref{ann:repro}).
+
+Il contient \num{329680} relevés de \textbf{80 stations}, du 25 août au
+8 octobre 2026, un toutes les 15 minutes par station. Chaque ligne donne les
+vélos disponibles (mécaniques, électriques), les bornettes libres, la capacité
+(12 à 76 places), la position et l'état de service de la station. La collecte
+a des trous, dont une interruption d'environ 28 heures.
+
+\begin{figure}[tb]
+  \centering
+  \includegraphics[width=0.96\linewidth]{donnees.png}
+  \caption{Taux de pénurie à $t+30$\,min. \emph{Gauche} : selon l'heure ; en
+    semaine il culmine vers 12\,h (17\,\%), le week-end vers 16\,h.
+    \emph{Droite} : selon la station, de 0 à 47\,\% (médiane 7\,\%) ;
+    23 stations ne sont presque jamais vides, 7 le sont plus de 30\,\% du temps.}
+  \label{fig:donnees}
+\end{figure}
+
+La figure~\ref{fig:donnees} montre deux sources de variation : un cycle horaire
+qui diffère entre semaine et week-end, et une forte hétérogénéité entre stations.
+
+% =============================================================================
+\section{Protocole}
+
+\paragraph{Découpage chronologique avec embargo.} Deux relevés d'une même station
+à 15 minutes d'écart sont presque identiques : un découpage aléatoire
+laisserait le test fuiter dans l'apprentissage. Nous découpons donc dans le
+temps et retirons les 30 dernières minutes de chaque bloc (\emph{embargo}), dont
+la cible serait lue dans le bloc suivant.
+
+\begin{table}[H]
+  \centering
+  \small
+  \begin{tabular}{@{}lllrr@{}}
+    \toprule
+    Bloc & Période (heure de Paris) & Rôle & Lignes & Pénuries \\
+    \midrule
+    Train      & 25/08 – 25/09 & apprentissage                       & \num{227420} & 10,6\,\% \\
+    Validation & 26/09 – 01/10 & choix des modèles, réglages, seuils & \num{45230}  & 13,0\,\% \\
+    Test       & 02/10 – 08/10 & évaluation finale, ouvert une fois  & \num{52220}  & 12,3\,\% \\
+    \bottomrule
+  \end{tabular}
+  \caption{Découpage chronologique, après embargo.}
+  \label{tab:split}
+\end{table}
+
+\paragraph{Règle de décision.} Tous les choix (famille de modèle, hyperparamètres,
+seuil) sont faits sur la validation puis figés. Le seuil de 0,5 n'a pas de
+raison d'être bon avec des classes déséquilibrées : pour chaque modèle, nous
+retenons le seuil qui maximise le F1 de validation (pour le boosting, le F1
+passe ainsi de 0,764 à 0,776).
+
+\paragraph{Métriques.} F1 de la classe pénurie (métrique principale),
+précision, rappel et PR-AUC (qualité des probabilités, sans seuil). Deux
+métriques de \textbf{transition} isolent ce que la persistance ne sait pas
+faire : le \emph{rappel des nouvelles pénuries} (station sans pénurie à $t$,
+en pénurie à $t+30$) et la part des \emph{fins de pénurie détectées} (en pénurie
+à $t$, plus à $t+30$). La persistance vaut 0 sur les deux par construction.
+
+\paragraph{Modèles.} Deux références : la \emph{persistance} et un \emph{taux
+historique} (fréquence des pénuries par station, heure et semaine/week-end, sans
+regarder l'état présent). Cinq modèles reçoivent 25 variables calculées à
+partir du seul passé (annexe~\ref{ann:variables}) : état présent et ratios,
+retards et variations à 15, 30 et 60 min, heure (encodage cyclique), jour,
+position. Ce sont un Bayes naïf gaussien, des $k$ plus proches voisins ($k=201$,
+sur 6 variables), un arbre de décision, une forêt aléatoire~\cite{breiman} et un
+\emph{gradient boosting} par histogrammes (HGB)~\cite{lightgbm,sklearn}. Les
+hyperparamètres sont dans l'annexe~\ref{ann:modeles}. Pour le HGB, nous
+désactivons l'arrêt précoce par défaut de scikit-learn, qui valide sur 10\,\% du
+train tirés au hasard (des quasi-doublons de lignes restées dans le train), et
+choisissons le nombre d'itérations sur la validation chronologique.
+
+% =============================================================================
+\section{Résultats}
+
+\begin{table}[H]
+  \centering
+  \small
+  \begin{tabular}{@{}lcccccc@{}}
+    \toprule
+    & \multicolumn{2}{c}{Validation} & \multicolumn{4}{c}{Test} \\
+    \cmidrule(lr){2-3}\cmidrule(l){4-7}
+    Modèle & F1 & PR-AUC & F1 & $\Delta$\,F1 & PR-AUC & Nouv.\ pénuries \\
+    \midrule
+    \textbf{HGB réglé} & \textbf{0,776} & \textbf{0,858} & \textbf{0,758} & \hausse{+0,023} & \textbf{0,834} & 0,271 \\
+    Forêt aléatoire    & 0,772 & 0,852 & 0,753 & \hausse{+0,018}     & 0,828 & 0,235 \\
+    Arbre de décision  & 0,765 & 0,835 & 0,748 & \hausse{+0,013}     & 0,808 & 0,234 \\
+    Persistance        & 0,754 & —     & 0,735 & —               & —     & 0     \\
+    $k$-PPV            & 0,728 & 0,798 & 0,720 & \baisse{$-$0,014} & 0,783 & 0,136 \\
+    Bayes naïf         & 0,708 & 0,705 & 0,693 & \baisse{$-$0,042} & 0,668 & 0,251 \\
+    Taux historique    & 0,531 & 0,538 & 0,513 & \baisse{$-$0,221} & 0,512 & 0,546 \\
+    \bottomrule
+  \end{tabular}
+  \caption{Scores avec le seuil choisi sur la validation. $\Delta$\,F1 : écart
+    à la persistance sur le test. \emph{Nouv.\ pénuries} : part des pénuries
+    naissantes détectées. Détail complet en annexe~\ref{ann:resultats}.}
+  \label{tab:resultats}
+\end{table}
+
+\paragraph{Les arbres battent la persistance, les autres non.} Le
+tableau~\ref{tab:resultats} montre que les trois modèles à base d'arbres font
+mieux que la référence, et que le HGB est le meilleur sur le F1 comme sur la
+PR-AUC : c'est notre \textbf{champion}. Le classement de la validation se
+retrouve à l'identique sur le test, signe que les choix n'ont pas été
+sur-ajustés. Tous les scores baissent un peu sur le test, persistance comprise
+(0,754 puis 0,735) : la semaine est plus difficile. Le $k$-PPV souffre de la
+dimension (sur les 25 variables, il fait encore moins bien). Le Bayes naïf
+multiplie des vraisemblances de variables très corrélées comme si elles étaient
+indépendantes : ses probabilités sont beaucoup trop sûres d'elles (seuil
+optimal 0,9995 ; F1 de 0,62 au seuil de 0,5). Enfin, le taux historique
+(F1 0,513) montre qu'un profil moyen ne suffit pas : il faut connaître l'état
+présent. L'importance par permutation le confirme, le nombre de vélos à $t$
+domine toutes les autres variables (annexe~\ref{ann:importance}).
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{test_champion.png}
+  \caption{Le champion (HGB réglé) face à la persistance sur la semaine de test :
+    métriques, courbe précision–rappel et seuil retenu, matrice de confusion
+    (couleur = part de la ligne), F1 selon l'heure.}
+  \label{fig:test}
+\end{figure}
+
+\paragraph{Ce que le gain recouvre.} Le HGB annonce \textbf{27\,\% des nouvelles
+pénuries} (462 sur \num{1703}) et 17\,\% des fins de pénurie, là où la
+persistance se trompe toujours. Il le paie par un peu plus de fausses alertes :
+précision 0,726 contre 0,734, mais rappel 0,792 contre 0,735
+(figure~\ref{fig:test}). Selon l'heure, les deux approches sont à égalité la
+nuit, quand les stations bougent peu (F1 de 0,91 à 0,93 entre 3\,h et 6\,h) ;
+le modèle fait la différence en journée et à 8\,h (0,69 contre 0,62).
+Réentraîné sur train et validation réunis, il n'atteint que 0,759 : la quantité
+de données ne semble pas être le facteur limitant.
+
+% =============================================================================
+\section{Erreurs}
+
+Sur le test, le HGB commet \num{3257} erreurs : \num{1339} pénuries manquées et
+\num{1918} fausses alertes. Le tableau~\ref{tab:erreurs} les range selon ce qui
+se passe réellement entre $t$ et $t+30$.
+
+\begin{table}[H]
+  \centering
+  \small
+  \begin{tabular}{@{}lrrr@{}}
+    \toprule
+    Situation réelle entre $t$ et $t+30$ & Relevés & Erreurs du HGB & Taux d'erreur \\
+    \midrule
+    Pas de pénurie, et aucune ne commence & \num{44075} & 494 (fausses alertes)     & 1,1\,\% \\
+    Pénurie qui dure                      & \num{4728}  & 98 (manquées)             & 2,1\,\% \\
+    Nouvelle pénurie                      & \num{1703}  & \num{1241} (manquées)     & 72,9\,\% \\
+    Fin de pénurie                        & \num{1714}  & \num{1424} (fausses alertes) & 83,1\,\% \\
+    \midrule
+    Total                                 & \num{52220} & \num{3257}                & 6,2\,\% \\
+    \bottomrule
+  \end{tabular}
+  \caption{Erreurs du champion sur le test, selon l'évolution réelle de la station.}
+  \label{tab:erreurs}
+\end{table}
+
+\begin{itemize}
+  \item \textbf{Les erreurs sont des transitions.} Les changements d'état ne
+        concernent que 6,5\,\% des relevés mais \textbf{82\,\%} des erreurs
+        (\num{2665} sur \num{3257}). Quand l'état ne change pas, le modèle se
+        trompe dans 1 à 2\,\% des cas seulement.
+  \item \textbf{Elles se jouent sur des stations presque vides.} 89\,\% des
+        erreurs touchent une station qui a 0 à 3 vélos à $t$. Avec 1 vélo, la
+        pénurie est encore là 30 minutes plus tard dans 65\,\% des cas : le
+        modèle prédit « pénurie » et se trompe quand un vélo est rendu. Avec
+        2 vélos, il détecte 38\,\% des pénuries naissantes ; avec 5 vélos ou
+        plus, seulement 11\,\% : une station qui se vide d'un coup ne laisse
+        presque aucun signal dans son passé récent.
+  \item \textbf{Elles se concentrent sur quelques stations.} Dix stations
+        regroupent 35\,\% des erreurs. Parmi les 53 stations qui ont au moins
+        20 pénuries dans la semaine de test, le HGB bat la persistance sur 43 ;
+        son F1 par station va de 0,35 à 0,95 (médiane 0,73) et est plus faible
+        là où les pénuries sont rares (corrélation de 0,56 avec le taux de
+        pénurie) : un événement rare est moins prévisible.
+  \item \textbf{La pointe du soir est la plus dure.} À 18\,h–19\,h, le F1 tombe
+        vers 0,62 (0,60 pour la persistance) : 39\,\% des pénuries y sont
+        naissantes, contre 27\,\% sur toute la semaine.
+\end{itemize}
+
+% =============================================================================
+\section{Limites}
+
+\begin{itemize}
+  \item \textbf{Une seule semaine de test.} L'écart entre HGB et forêt (0,005 de
+        F1) est de l'ordre de la variation d'une semaine à l'autre ; des plis
+        temporels glissants seraient nécessaires pour les départager.
+  \item \textbf{Un seul horizon, une grille au bord.} Seul l'horizon de
+        30 minutes est traité, et le meilleur HGB utilise 600 itérations, la
+        valeur maximale testée.
+  \item \textbf{Probabilités non calibrées.} Le seuil optimal du HGB (0,36)
+        rappelle que ses sorties ne sont pas des probabilités fiables : il
+        faudrait les calibrer pour prioriser des tournées de rééquilibrage.
+  \item \textbf{Information manquante.} Rien dans les données ne dit qu'une
+        station va se vider brusquement (sortie de bureaux, événement,
+        météo, camion de rééquilibrage). L'état des stations voisines et un
+        calendrier d'événements sont les pistes les plus directes pour les
+        nouvelles pénuries.
+\end{itemize}
+
+% =============================================================================
+\section{Conclusion}
+
+L'état présent d'une station explique l'essentiel de son état 30 minutes plus
+tard : la persistance atteint déjà un F1 de 0,735. Avec un protocole
+chronologique strict, un \emph{gradient boosting} la dépasse (0,758) et, surtout,
+annonce plus d'un quart des pénuries avant qu'elles ne commencent. Ses erreurs
+restantes sont des transitions sur des stations presque vides, que l'historique
+de la station seule ne permet pas de dater. Gagner davantage demandera de
+l'information extérieure à la station plutôt qu'un modèle plus complexe.
+
+% =============================================================================
+%  Hors décompte : références et annexes
+% =============================================================================
+\clearpage
+\begin{thebibliography}{9}
+\small
+\bibitem{velib} Vélib' Métropole, \emph{Vélib' — Disponibilité en temps réel},
+  Paris Data, licence ODbL.
+  \url{https://opendata.paris.fr/explore/dataset/velib-disponibilite-en-temps-reel/}
+\bibitem{breiman} L.~Breiman, « Random Forests », \emph{Machine Learning},
+  45(1), p.~5–32, 2001.
+\bibitem{lightgbm} G.~Ke \emph{et al.}, « LightGBM: A Highly Efficient Gradient
+  Boosting Decision Tree », \emph{NeurIPS}, 2017.
+\bibitem{sklearn} F.~Pedregosa \emph{et al.}, « Scikit-learn: Machine Learning
+  in Python », \emph{JMLR}, 12, p.~2825–2830, 2011.
+\end{thebibliography}
+
+\appendix
+\section{Variables}
+\label{ann:variables}
+
+Un retard n'est accepté que si le relevé passé se trouve bien à 15, 30 ou
+60 minutes (à $\pm$1,5\,min près) ; sinon il vaut manquant (au plus 2\,\% des
+lignes, pour le retard à 60 min). Les arbres gèrent ces valeurs manquantes ;
+le Bayes naïf et le $k$-PPV reçoivent une imputation par la médiane du train.
+
+\begin{table}[H]
+  \centering
+  \small
+  \begin{tabularx}{\linewidth}{@{}lX@{}}
+    \toprule
+    Groupe & Variables \\
+    \midrule
+    État présent & \texttt{bikes\_available}, \texttt{mechanical\_bikes}, \texttt{electric\_bikes},
+                   \texttt{docks\_available}, \texttt{capacity} \\
+    Ratios       & \texttt{fill\_rate} (vélos / capacité), \texttt{elec\_ratio}, \texttt{meca\_ratio} \\
+    Dynamique    & \texttt{bikes\_lag\_15m}, \texttt{bikes\_lag\_30m}, \texttt{bikes\_lag\_60m}
+                   et les variations \texttt{diff\_bikes\_*} correspondantes \\
+    Calendrier   & \texttt{hour\_float}, \texttt{hour\_sin}, \texttt{hour\_cos}, \texttt{dayofweek}, \texttt{is\_weekend} \\
+    Station      & \texttt{latitude}, \texttt{longitude}, \texttt{is\_installed}, \texttt{is\_renting}, \texttt{is\_returning} \\
+    Qualité      & \texttt{freshness\_min} : âge de la dernière mise à jour de l'opérateur \\
+    \bottomrule
+  \end{tabularx}
+  \caption{Les 25 variables explicatives.}
+\end{table}
+
+\section{Modèles et réglages}
+\label{ann:modeles}
+
+\begin{table}[H]
+  \centering
+  \small
+  \begin{tabularx}{\linewidth}{@{}lX@{}}
+    \toprule
+    Modèle & Réglages retenus (sur la validation) \\
+    \midrule
+    Bayes naïf gaussien & imputation médiane, standardisation, 25 variables \\
+    $k$-PPV & $k=201$ ; \texttt{bikes\_available}, \texttt{fill\_rate}, \texttt{capacity}
+              et les trois variations ; imputation, standardisation \\
+    Arbre de décision & profondeur maximale 10, au moins 50 lignes par feuille \\
+    Forêt aléatoire & 200 arbres, \texttt{max\_samples}=0,5, \texttt{max\_features}=0,5,
+                      au moins 20 lignes par feuille \\
+    HGB réglé & taux d'apprentissage 0,05, 600 itérations, 31 feuilles, au moins
+                200 lignes par feuille, régularisation L2 de 1, arrêt précoce désactivé \\
+    \bottomrule
+  \end{tabularx}
+  \caption{Hyperparamètres (graine aléatoire fixée à 42).}
+\end{table}
+
+Le HGB a été réglé sur une grille \texttt{max\_leaf\_nodes} $\in\{15,31,63\}$
+$\times$ \texttt{min\_samples\_leaf} $\in\{20,200\}$, avec le nombre
+d'itérations choisi par pas de 25 jusqu'à 600 grâce à
+\texttt{staged\_predict\_proba}. Ajouter l'identité de la station comme variable
+catégorielle ne l'améliore pas sur le test (F1 0,752). Pour l'arbre, la
+figure~\ref{fig:arbre} justifie la contrainte sur les feuilles : sans elle,
+l'arbre apprend le train par c\oe ur au-delà d'une profondeur de 8.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.72\linewidth]{arbre_profondeur.png}
+  \caption{Arbre de décision : PR-AUC du train (tirets) et de la validation
+    (traits pleins) selon la profondeur, avec ou sans minimum de 50 lignes par feuille.}
+  \label{fig:arbre}
+\end{figure}
+
+\section{Résultats détaillés}
+\label{ann:resultats}
+
+\begin{table}[H]
+  \centering
+  \small
+  \begin{tabular}{@{}lcccccc@{}}
+    \toprule
+    Modèle & F1 & Précision & Rappel & PR-AUC & Nouv.\ pénuries & Fins de pénurie \\
+    \midrule
+    HGB réglé          & 0,758 & 0,726 & 0,792 & 0,834 & 0,271 & 0,169 \\
+    Forêt aléatoire    & 0,753 & 0,719 & 0,790 & 0,828 & 0,235 & 0,112 \\
+    Arbre de décision  & 0,748 & 0,718 & 0,779 & 0,808 & 0,234 & 0,135 \\
+    Persistance        & 0,735 & 0,734 & 0,735 & —     & 0     & 0     \\
+    $k$-PPV            & 0,720 & 0,720 & 0,721 & 0,783 & 0,136 & 0,198 \\
+    Bayes naïf         & 0,693 & 0,651 & 0,741 & 0,668 & 0,251 & 0,186 \\
+    Taux historique    & 0,513 & 0,427 & 0,644 & 0,512 & 0,546 & 0,463 \\
+    \bottomrule
+  \end{tabular}
+  \caption{Toutes les métriques sur la semaine de test.}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{validation_modeles.png}
+  \caption{Validation : F1 de chaque modèle par rapport à la persistance (gauche)
+    et courbes précision–rappel (droite).}
+  \label{fig:validation}
+\end{figure}
+
+\section{Importance des variables}
+\label{ann:importance}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{importance_variables.png}
+  \caption{Importance par permutation (baisse de PR-AUC quand une variable est
+    mélangée), sur \num{10000} relevés de validation et 5 répétitions. Le
+    nombre de vélos à $t$ domine (0,35), suivi du retard à 15 minutes, du taux
+    de remplissage et de l'heure.}
+\end{figure}
+
+\section{Reproduction}
+\label{ann:repro}
+
+Le dépôt public \url{https://github.com/Rim-Habbou/velib-sous-tension} contient
+le code, l'environnement figé (\texttt{requirements.txt}, Python 3.12) et trois
+notebooks (exploration et référence, variables et premiers modèles, arbres,
+boosting et $k$-PPV). Le fichier de données vient de
+\url{https://docs.ambroise.cloud/velib/velib-2026-10-08.csv.gz}. Le code est sous
+licence MIT (fichier \texttt{LICENSE}) ; les données restent sous licence ODbL
+(Vélib' Métropole / Paris Data).
+
+\begin{lstlisting}
+make install     # environnement virtuel et dépendances
+make data        # téléchargement du fichier figé et vérification MD5
+make train       # entraînement, choix du champion sur la validation
+make predict     # évaluation unique du champion sur le test
+\end{lstlisting}
+
+\end{document}
