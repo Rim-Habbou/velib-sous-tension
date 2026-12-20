@@ -2,9 +2,9 @@
 Figures de résultats, enregistrées dans reports/figures/.
 
 - figure_validation : comparaison des modèles sur la validation
-  (F1 de chaque modèle par rapport à la persistance, courbes précision–rappel) ;
+  (F1 de chaque modèle par rapport à la persistance, courbes précision-rappel) ;
 - figure_test : tableau de bord du champion sur le test
-  (métriques, courbe précision–rappel, matrice de confusion, F1 par heure) ;
+  (métriques, courbe précision-rappel, matrice de confusion, F1 par heure) ;
 - sauvegarder_figure : enregistrement en PNG.
 
 Couleurs : chaque modèle garde la même couleur sur toutes les figures, la
@@ -69,7 +69,7 @@ def _style(ax, grille: str = "y"):
 
 
 def _point_persistance(ax, y_true, persist):
-    """Place la persistance sur une courbe précision–rappel (elle n'a pas de score, donc un seul point)."""
+    """Place la persistance sur une courbe précision-rappel (elle n'a pas de score, donc un seul point)."""
     ax.scatter(recall_score(y_true, persist), precision_score(y_true, persist), marker="*", s=260,
                color=COULEUR_REFERENCE, edgecolor="white", linewidth=1.5, zorder=5, label="Persistance")
 
@@ -126,14 +126,14 @@ def figure_validation(y_val, scores: dict, seuils: dict, persist):
               title="F1 de chaque modèle par rapport à la persistance")
     _style(ax_f1, grille="x")
 
-    # --- Droite : courbes précision–rappel ------------------------------------
+    # --- Droite : courbes précision-rappel ------------------------------------
     for rang, nom in enumerate(reversed(noms)):
         p, r, _ = precision_recall_curve(y_val, scores[nom])
         ax_pr.plot(r, p, color=couleur(nom, rang), linewidth=2,
                    label=f"{nom} (PR-AUC {average_precision_score(y_val, scores[nom]):.3f})")
     _point_persistance(ax_pr, y_val, persist)
     ax_pr.set(xlabel="Rappel", ylabel="Précision", xlim=(0.4, 1), ylim=(0.4, 1),
-              title="Courbes précision–rappel (zoom)")
+              title="Courbes précision-rappel (zoom)")
     ax_pr.legend(loc="lower left", fontsize=9, frameon=False)
     _style(ax_pr, grille="both")
 
@@ -180,7 +180,7 @@ def figure_test(y_test, score, seuil, persist, heures, nom: str):
     ax_met.legend(loc="upper center", ncols=2, frameon=False, bbox_to_anchor=(0.5, -0.07))
     _style(ax_met)
 
-    # --- (b) Courbe précision–rappel, avec le seuil retenu ---------------------
+    # --- (b) Courbe précision-rappel, avec le seuil retenu ---------------------
     p, r, _ = precision_recall_curve(y_test, score)
     ax_pr.plot(r, p, color=c_modele, linewidth=2,
                label=f"{nom} (PR-AUC {average_precision_score(y_test, score):.3f})")
@@ -188,7 +188,7 @@ def figure_test(y_test, score, seuil, persist, heures, nom: str):
                   edgecolor="white", linewidth=2, zorder=6, label=f"Seuil retenu ({seuil:.2f})")
     _point_persistance(ax_pr, y_test, persist)
     ax_pr.set(xlabel="Rappel", ylabel="Précision", xlim=(0.4, 1), ylim=(0.4, 1),
-              title="Courbe précision–rappel (zoom)")
+              title="Courbe précision-rappel (zoom)")
     ax_pr.legend(loc="lower left", fontsize=9, frameon=False)
     _style(ax_pr, grille="both")
 
@@ -208,7 +208,7 @@ def figure_test(y_test, score, seuil, persist, heures, nom: str):
     ax_cm.set_xticks([0, 1], labels=etiquettes)
     ax_cm.set_yticks([0, 1], labels=etiquettes)
     ax_cm.set(xlabel="Prédiction", ylabel="Réalité à t + 30 min",
-              title=f"Matrice de confusion — {nom} (couleur : part de la ligne)")
+              title=f"Matrice de confusion : {nom} (couleur = part de la ligne)")
     for cote in ax_cm.spines.values():
         cote.set_visible(False)
     ax_cm.tick_params(length=0, labelcolor=TEXTE)
