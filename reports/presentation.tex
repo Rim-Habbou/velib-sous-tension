@@ -1,0 +1,424 @@
+% =============================================================================
+%  Vélib' sous tension : soutenance de 10 minutes
+%
+%  Compilation, depuis le dossier reports/ (le PDF est écrit à la racine du dépôt) :
+%      tectonic -o .. presentation.tex
+%      ou : latexmk -pdf -outdir=.. presentation.tex
+%
+%  Les graphiques sont dessinés en LaTeX (pgfplots), sans image externe.
+%  Leurs valeurs viennent de `make train` et `make predict` et sont celles du rapport.
+%
+%  Notes pour l'oral : chaque diapositive a une \note avec le temps conseillé.
+%  Pour les afficher, enlever le % devant la ligne \setbeameroption ci-dessous.
+% =============================================================================
+\documentclass[aspectratio=169,11pt]{beamer}
+% \setbeameroption{show notes}
+
+% --- Langue et police (pdfLaTeX, XeLaTeX ou Tectonic) ------------------------
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[T1]{fontenc}
+  \usepackage[utf8]{inputenc}
+\fi
+\usepackage[french]{babel}
+\usepackage[sfdefault,lining,tabular]{FiraSans}
+
+\usepackage{booktabs}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.17}
+
+% --- Couleurs (les mêmes que dans le rapport) --------------------------------
+\definecolor{bleu}{HTML}{257DE0}
+\definecolor{orange}{HTML}{D95B18}
+\definecolor{gris}{HTML}{8A8A8A}
+\definecolor{clair}{HTML}{E4E7EB}
+\definecolor{encre}{HTML}{1F2933}
+
+% --- Apparence -----------------------------------------------------------------
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{itemize item}{\textbullet}
+\setbeamersize{text margin left=9mm, text margin right=9mm}
+\setbeamercolor{normal text}{fg=encre}
+\setbeamercolor{structure}{fg=bleu}
+\setbeamercolor{frametitle}{fg=encre}
+\setbeamerfont{frametitle}{size=\Large, series=\bfseries}
+\setbeamertemplate{frametitle}{\vspace{5mm}\insertframetitle\par}
+\setbeamertemplate{footline}{%
+  \hspace*{9mm}{\footnotesize\color{gris}Vélib' sous tension}\hfill
+  {\footnotesize\color{gris}\insertframenumber}\hspace*{9mm}\vspace{4mm}}
+
+\newcommand{\fort}[1]{\textbf{\textcolor{bleu}{#1}}}
+\newcommand{\chiffre}[2]{{\fontsize{30}{32}\selectfont\bfseries\color{bleu}#1\par}\vspace{1mm}{\small #2\par}}
+
+\pgfplotsset{
+  propre/.style={
+    axis line style={clair}, tick style={draw=none},
+    tick label style={font=\footnotesize, color=encre},
+    xticklabel style={yshift=-0.8mm},
+    label style={font=\footnotesize, color=encre},
+    /pgf/number format/use comma, /pgf/number format/assume math mode=true,
+    axis x line*=bottom, axis y line*=left,
+  }}
+
+\title{Vélib' sous tension}
+
+% =============================================================================
+\begin{document}
+
+% --- 1. Titre -------------------------------------------------------------------
+\begin{frame}[plain]
+  \vspace{12mm}
+  {\fontsize{32}{36}\selectfont\bfseries Vélib' sous tension\par}
+  \vspace{3mm}
+  {\Large Prévoir la pénurie de vélos 30 minutes à l'avance\par}
+  \vspace{5mm}
+  {\color{bleu}\rule{22mm}{1.2mm}\par}
+  \vspace{9mm}
+  Saad \textsc{Rhouddal} et Rim \textsc{Habbou}\par
+  \vspace{1mm}
+  {\small Machine learning, M2 Data Science\par
+   Enseignant : Christophe \textsc{Ambroise}\par}
+  \note{\textbf{20 secondes.} Se présenter et donner le sujet en une phrase.}
+\end{frame}
+
+% --- 2. Question ----------------------------------------------------------------
+\begin{frame}{Une station aura-t-elle moins de 2 vélos dans 30 minutes ?}
+  \centering
+  \vspace{4mm}
+  \begin{tikzpicture}[font=\small]
+    \draw[clair, line width=2pt] (0,0) -- (12,0);
+    \fill[encre] (1.5,0) circle (4pt);
+    \fill[bleu]  (10,0) circle (4pt);
+    \node[above=4mm, align=center] at (1.5,0) {\textbf{Maintenant}\\on connaît l'état de la station};
+    \node[above=4mm, align=center] at (10,0) {\textbf{Dans 30 minutes}\\moins de 2 vélos ?};
+    \draw[->, bleu, line width=1.2pt] (1.9,-0.45) -- node[below=1mm, encre] {prédiction} (9.6,-0.45);
+  \end{tikzpicture}
+
+  \vspace{9mm}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.47\textwidth}
+      \textbf{Pour l'usager}\par
+      Éviter de marcher jusqu'à une station vide.
+    \end{column}
+    \begin{column}{0.47\textwidth}
+      \textbf{Pour l'opérateur}\par
+      Savoir où ramener des vélos avant qu'ils ne manquent.
+    \end{column}
+  \end{columns}
+  \note{\textbf{1 minute.} C'est la question centrale, y revenir à la fin.
+    La cible vaut 1 si le relevé fait 30 minutes plus tard (entre 29 et 31)
+    compte moins de 2 vélos, mécaniques ou électriques.}
+\end{frame}
+
+% --- 3. Données -----------------------------------------------------------------
+\begin{frame}{Les pénuries dépendent beaucoup de l'heure}
+  \begin{columns}[c,onlytextwidth]
+    \begin{column}{0.30\textwidth}
+      \chiffre{80}{stations à Paris et autour}
+      \vspace{3mm}
+      \chiffre{329\,680}{relevés entre le 25 août et le 8 octobre 2026}
+      \vspace{3mm}
+      \chiffre{11\,\%}{de pénuries}
+    \end{column}
+    \begin{column}{0.68\textwidth}
+      \begin{tikzpicture}
+        \begin{axis}[propre, width=\linewidth, height=60mm,
+            xmin=0, xmax=23, ymin=0, ymax=20, xtick={0,4,...,20},
+            xticklabel={\pgfmathprintnumber{\tick}\,h}, yticklabel={\pgfmathprintnumber{\tick}\,\%},
+            ymajorgrids, grid style={clair}, clip=false,
+            title={\small Taux de pénurie selon l'heure}]
+          \addplot[bleu, line width=1.6pt] coordinates {(0,9.23) (1,9.17) (2,9.44) (3,9.30) (4,9.33) (5,9.39) (6,8.42) (7,8.44) (8,10.67) (9,14.53) (10,15.31) (11,15.51) (12,16.68) (13,15.38) (14,14.14) (15,13.59) (16,13.27) (17,13.50) (18,12.64) (19,12.18) (20,12.46) (21,10.15) (22,9.02) (23,8.38)};
+          \addplot[orange, line width=1.6pt, dashed] coordinates {(0,6.74) (1,6.72) (2,7.19) (3,8.44) (4,9.61) (5,10.81) (6,10.65) (7,11.33) (8,10.78) (9,10.70) (10,10.13) (11,9.87) (12,9.51) (13,8.96) (14,9.58) (15,11.17) (16,14.66) (17,13.02) (18,11.80) (19,10.95) (20,9.92) (21,9.38) (22,8.70) (23,8.28)};
+          \node[bleu, font=\footnotesize\bfseries, anchor=south] at (axis cs:12,16.9) {Semaine};
+          \node[orange, font=\footnotesize\bfseries, anchor=north] at (axis cs:12,8.8) {Week-end};
+        \end{axis}
+      \end{tikzpicture}
+    \end{column}
+  \end{columns}
+  \note{\textbf{1 minute.} Données Vélib' Métropole / Paris Data, licence ODbL.
+    En semaine, le pic est vers midi (17\,\%). Le week-end, il est vers 16\,h.
+    Les stations sont très différentes : 23 sont en pénurie moins de 2\,\% du temps,
+    7 plus de 30\,\% du temps.}
+\end{frame}
+
+% --- 4. Référence ---------------------------------------------------------------
+\begin{frame}{Dire que rien ne change marche déjà très bien}
+  \begin{columns}[c,onlytextwidth]
+    \begin{column}{0.56\textwidth}
+      En 30 minutes, la plupart des stations bougent peu.
+      \vspace{4mm}
+
+      Notre référence est la \fort{persistance} : si la station manque de vélos
+      maintenant, on prédit qu'elle en manquera encore dans 30 minutes.
+      \vspace{4mm}
+
+      Elle a un gros défaut. Elle ne voit venir \textbf{aucune} nouvelle pénurie.
+    \end{column}
+    \begin{column}{0.36\textwidth}
+      \centering
+      \chiffre{0,735}{F1 de la persistance sur le test}
+      \vspace{7mm}
+      {\fontsize{30}{32}\selectfont\bfseries\color{orange}0\,\%\par}
+      \vspace{1mm}{\small des nouvelles pénuries détectées\par}
+    \end{column}
+  \end{columns}
+  \note{\textbf{1 minute.} Expliquer pourquoi le F1 : toujours répondre « pas de
+    pénurie » donnerait 89\,\% de bonnes réponses sans rien apporter.
+    Un modèle n'a d'intérêt que s'il prévoit les changements.}
+\end{frame}
+
+% --- 5. Protocole ---------------------------------------------------------------
+\begin{frame}{Nous testons sur une semaine que le modèle n'a jamais vue}
+  \centering
+  \vspace{3mm}
+  % Largeurs proportionnelles aux durées : 32, 6 et 7 jours
+  \begin{tikzpicture}[font=\small]
+    \fill[clair]  (0,0)    rectangle (9.0,1.1);
+    \fill[gris]   (9.1,0)  rectangle (10.85,1.1);
+    \fill[bleu]   (10.95,0) rectangle (13.0,1.1);
+    \node at (4.5,0.55) {\textbf{Train}};
+    \node[white] at (9.975,0.55) {\textbf{Validation}};
+    \node[white] at (11.975,0.55) {\textbf{Test}};
+    \node[below, font=\footnotesize] at (4.5,-0.1) {25 août au 25 septembre};
+    \node[below, font=\footnotesize, align=center] at (9.8,-0.1) {26 sept.\\au 1\ier{} oct.};
+    \node[below, font=\footnotesize, align=center] at (12.1,-0.1) {2 au\\8 oct.};
+  \end{tikzpicture}
+
+  \vspace{6mm}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.47\textwidth}
+      \textbf{Pas de mélange au hasard}\par
+      Deux relevés à 15 minutes d'écart sont presque identiques. On coupe donc dans
+      l'ordre du temps, avec 30 minutes retirées entre les blocs.
+    \end{column}
+    \begin{column}{0.47\textwidth}
+      \textbf{Tous les choix sur la validation}\par
+      Modèle, réglages et seuil de décision. Le test sert seulement à mesurer le
+      résultat final.
+    \end{column}
+  \end{columns}
+  \note{\textbf{1 minute.} Insister sur la fuite de données évitée.
+    25 variables, toutes connues au moment de la prédiction : état de la station,
+    évolution sur la dernière heure, heure, jour, position.
+    Le seuil est celui qui donne le meilleur F1 de validation.}
+\end{frame}
+
+% --- 6. Résultats ---------------------------------------------------------------
+\begin{frame}{Seuls les modèles à base d'arbres battent la persistance}
+  \centering
+  \begin{tikzpicture}[x=0.95mm, y=9mm, font=\small]
+    % abscisse : écart de F1 avec la persistance, en millièmes
+    \draw[gris, line width=1pt] (0,0.4) -- (0,5.6);
+    \node[gris, above, font=\small\bfseries] at (0,5.6) {Persistance : 0,735};
+    \foreach \y/\nom/\e/\val/\ecart/\coul in {
+        5/Gradient boosting/23/{0,758}/{+0,023}/bleu,
+        4/Forêt aléatoire/18/{0,753}/{+0,018}/bleu,
+        3/Arbre de décision/13/{0,748}/{+0,013}/bleu,
+        2/{$k$ plus proches voisins}/-14/{0,720}/{-0,014}/orange,
+        1/Bayes naïf/-42/{0,693}/{-0,042}/orange} {
+      \node[anchor=east] at (-51,\y) {\nom};
+      \draw[\coul, line width=2.2pt] (0,\y) -- (\e,\y);
+      \fill[\coul] (\e,\y) circle (3pt);
+      \node[anchor=west] at (27,\y) {\textbf{\val}\quad{\color{gris}\ecart}};
+    }
+  \end{tikzpicture}
+
+  \vspace{2mm}
+  {\footnotesize\color{gris}F1 sur la semaine de test, et écart avec la persistance.\par}
+  \note{\textbf{1 minute 15.} Le gradient boosting gagne 0,023 sur la persistance.
+    C'est peu, et il faut le dire. L'ordre des modèles est le même en validation
+    et en test. Le Bayes naïf souffre de variables très corrélées, le k-PPV se
+    dégrade quand on ajoute des variables.}
+\end{frame}
+
+% --- 7. Apport ------------------------------------------------------------------
+\begin{frame}{Le vrai gain : voir venir une nouvelle pénurie sur quatre}
+  \begin{columns}[c,onlytextwidth]
+    \begin{column}{0.33\textwidth}
+      \chiffre{27\,\%}{des nouvelles pénuries détectées, contre 0\,\% pour la persistance}
+      \vspace{6mm}
+      \chiffre{48\,\%}{de ses alertes sont justes quand la station a encore au moins 2 vélos}
+    \end{column}
+    \begin{column}{0.65\textwidth}
+      \begin{tikzpicture}
+        \begin{axis}[propre, width=\linewidth, height=62mm,
+            xmin=0, xmax=23, ymin=0.55, ymax=0.97, xtick={0,4,...,20}, ytick={0.6,0.7,0.8,0.9},
+            xticklabel={\pgfmathprintnumber{\tick}\,h},
+            ymajorgrids, grid style={clair}, clip=false,
+            title={\small F1 selon l'heure (test)}]
+          \addplot[gris, line width=1.4pt, dashed] coordinates {(0,0.710) (1,0.810) (2,0.830) (3,0.909) (4,0.913) (5,0.931) (6,0.858) (7,0.747) (8,0.621) (9,0.725) (10,0.757) (11,0.803) (12,0.780) (13,0.741) (14,0.703) (15,0.703) (16,0.717) (17,0.660) (18,0.593) (19,0.598) (20,0.632) (21,0.696) (22,0.693) (23,0.700)};
+          \addplot[bleu, line width=1.6pt] coordinates {(0,0.736) (1,0.823) (2,0.829) (3,0.908) (4,0.907) (5,0.929) (6,0.859) (7,0.752) (8,0.690) (9,0.761) (10,0.787) (11,0.814) (12,0.816) (13,0.776) (14,0.725) (15,0.730) (16,0.744) (17,0.693) (18,0.633) (19,0.617) (20,0.660) (21,0.717) (22,0.710) (23,0.720)};
+          \node[bleu, font=\footnotesize\bfseries, anchor=south west] at (axis cs:12.2,0.815) {Gradient boosting};
+          \node[gris, font=\footnotesize\bfseries, anchor=north] at (axis cs:13.5,0.685) {Persistance};
+        \end{axis}
+      \end{tikzpicture}
+    \end{column}
+  \end{columns}
+  \note{\textbf{1 minute 30.} C'est la diapositive la plus importante.
+    462 nouvelles pénuries détectées sur 1\,703. 956 alertes sur des stations qui ont encore au moins 2 vélos, dont 462 justes (48\,\%).
+    La nuit, rien ne bouge et les deux méthodes se valent. L'écart est le plus net à
+    8\,h : 0,69 contre 0,62.}
+\end{frame}
+
+% --- 8. Erreurs -----------------------------------------------------------------
+\begin{frame}{Le modèle se trompe surtout quand la station change d'état}
+  \begin{columns}[c,onlytextwidth]
+    \begin{column}{0.62\textwidth}
+      \begin{tikzpicture}
+        \begin{axis}[propre, xbar, bar shift=0pt, bar width=6mm,
+            width=43mm, height=40mm, scale only axis,
+            xmin=0, xmax=100, ymin=0.4, ymax=4.6, ytick={1,...,4},
+            yticklabels={La pénurie se termine, Une pénurie commence, La pénurie dure, Pas de pénurie},
+            yticklabel style={font=\small}, y axis line style={draw=none},
+            xtick=\empty, x axis line style={draw=none}, clip=false,
+            title={\small Taux d'erreur selon la situation},
+            nodes near coords={\pgfmathprintnumber[fixed, precision=0]{\pgfplotspointmeta}\,\%},
+            nodes near coords style={font=\small\bfseries, color=encre, anchor=west}]
+          \addplot[fill=orange, draw=none] coordinates {(83.1,1) (72.9,2)};
+          \addplot[fill=gris, draw=none]   coordinates {(2.1,3) (1.1,4)};
+        \end{axis}
+      \end{tikzpicture}
+    \end{column}
+    \begin{column}{0.34\textwidth}
+      \chiffre{82\,\%}{des erreurs viennent des 6,5\,\% de relevés où la station change d'état}
+      \vspace{6mm}
+      \chiffre{89\,\%}{des erreurs concernent une station qui a 0 à 3 vélos au départ}
+    \end{column}
+  \end{columns}
+  \note{\textbf{1 minute 15.} 3\,257 erreurs au total : 1\,339 pénuries manquées et
+    1\,918 fausses alertes. Avec 2 vélos restants, le modèle voit 38\,\% des nouvelles
+    pénuries, avec 5 ou plus seulement 11\,\%. Le créneau de 18\,h à 20\,h est le
+    plus difficile.}
+\end{frame}
+
+% --- 9. Limites -----------------------------------------------------------------
+\begin{frame}{Ce que nos résultats ne disent pas}
+  \vspace{2mm}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.47\textwidth}
+      {\large\fort{Limites}\par}
+      \vspace{3mm}
+      \begin{itemize}\setlength{\itemsep}{3mm}
+        \item Une seule semaine de test, début octobre
+        \item Un seul horizon, 30 minutes
+        \item Aucune information sur la météo, les événements ou les camions qui
+              déplacent les vélos
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.47\textwidth}
+      {\large\fort{La suite}\par}
+      \vspace{3mm}
+      \begin{itemize}\setlength{\itemsep}{3mm}
+        \item Tester sur plusieurs semaines et d'autres saisons
+        \item Passer à 60 minutes
+        \item Ajouter la météo et l'état des stations voisines
+      \end{itemize}
+    \end{column}
+  \end{columns}
+  \note{\textbf{45 secondes.} L'écart entre gradient boosting et forêt aléatoire (0,005)
+    est trop petit pour conclure avec une seule semaine.}
+\end{frame}
+
+% --- 10. Conclusion -------------------------------------------------------------
+\begin{frame}{Oui, on peut faire mieux que l'état actuel, mais de peu}
+  \vspace{3mm}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.29\textwidth}
+      \chiffre{+0,023}{de F1 par rapport à la persistance (0,758 contre 0,735)}
+    \end{column}
+    \begin{column}{0.29\textwidth}
+      \chiffre{27\,\%}{des nouvelles pénuries annoncées 30 minutes à l'avance}
+    \end{column}
+    \begin{column}{0.32\textwidth}
+      \chiffre{82\,\%}{des erreurs sur des changements d'état, encore difficiles à prévoir}
+    \end{column}
+  \end{columns}
+  \vspace{10mm}
+  Pour progresser, il faudra surtout \textbf{de nouvelles informations} sur ce qui se
+  passe autour de la station, plus qu'un modèle plus compliqué.
+  \vfill
+  {\small Code et rapport : \url{https://github.com/Rim-Habbou/velib-sous-tension}\par}
+  \vspace{6mm}
+  \note{\textbf{30 secondes.} Répondre à la question du début, puis remercier et
+    passer aux questions.}
+\end{frame}
+
+% =============================================================================
+%  Diapositives de secours, pour les questions
+% =============================================================================
+\appendix
+
+\begin{frame}{Secours : tous les scores sur le test}
+  \centering
+  \small
+  \begin{tabular}{@{}lcccccc@{}}
+    \toprule
+    Modèle & F1 & Précision & Rappel & PR-AUC & Nouvelles & Fins \\
+    \midrule
+    \textbf{Gradient boosting} & \textbf{0,758} & 0,726 & 0,792 & \textbf{0,834} & 0,271 & 0,169 \\
+    Forêt aléatoire    & 0,753 & 0,719 & 0,790 & 0,828 & 0,235 & 0,112 \\
+    Arbre de décision  & 0,748 & 0,718 & 0,779 & 0,808 & 0,234 & 0,135 \\
+    Persistance        & 0,735 & 0,734 & 0,735 & s.o.  & 0     & 0     \\
+    $k$ plus proches voisins & 0,720 & 0,720 & 0,721 & 0,783 & 0,136 & 0,198 \\
+    Bayes naïf         & 0,693 & 0,651 & 0,741 & 0,668 & 0,251 & 0,186 \\
+    Taux historique    & 0,513 & 0,427 & 0,644 & 0,512 & 0,546 & 0,463 \\
+    \bottomrule
+  \end{tabular}
+
+  \vspace{4mm}
+  {\footnotesize\color{gris}Seuils choisis sur la validation. Nouvelles et Fins : part des
+    nouvelles pénuries et des fins de pénurie détectées. s.o. : sans objet.\par}
+\end{frame}
+
+\begin{frame}{Secours : les probabilités du modèle sont fiables}
+  \begin{columns}[c,onlytextwidth]
+    \begin{column}{0.52\textwidth}
+      \begin{tikzpicture}
+        \begin{axis}[propre, width=\linewidth, height=64mm,
+            xmin=0, xmax=1, ymin=0, ymax=1, xtick={0,0.25,...,1}, ytick={0,0.25,...,1},
+            xlabel={Risque annoncé}, ylabel={Fréquence observée},
+            grid=major, grid style={clair}]
+          \addplot[gris, dashed, line width=0.8pt] coordinates {(0,0) (1,1)};
+          \addplot[bleu, line width=1.4pt, mark=*, mark size=1.8pt] coordinates {(0.007,0.008) (0.146,0.161) (0.246,0.262) (0.347,0.369) (0.451,0.490) (0.551,0.543) (0.653,0.655) (0.750,0.743) (0.854,0.850) (0.953,0.955)};
+        \end{axis}
+      \end{tikzpicture}
+    \end{column}
+    \begin{column}{0.42\textwidth}
+      Quand le modèle annonce environ 75\,\% de risque, la pénurie arrive dans
+      74\,\% des cas.
+      \vspace{4mm}
+
+      L'écart moyen sur le test est de \fort{0,3 point}. On peut donc classer les
+      stations par niveau de risque.
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Secours : réglages du gradient boosting}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.47\textwidth}
+      \textbf{Réglages retenus}\par
+      \vspace{2mm}
+      \begin{itemize}\setlength{\itemsep}{2mm}
+        \item 600 itérations, taux d'apprentissage 0,05
+        \item 31 feuilles par arbre
+        \item au moins 200 lignes par feuille
+        \item régularisation L2 de 1
+        \item seuil de décision : 0,36
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.47\textwidth}
+      \textbf{Pourquoi désactiver l'arrêt précoce ?}\par
+      \vspace{2mm}
+      Par défaut, scikit-learn surveille 10\,\% du train tirés au hasard. Ces lignes
+      ressemblent trop à leurs voisines à 15 minutes, donc le score surveillé est
+      trop optimiste.
+      \vspace{3mm}
+
+      Nous avons choisi le nombre d'itérations sur la validation.
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\end{document}
